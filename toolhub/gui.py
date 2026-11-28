@@ -18,6 +18,7 @@ TOKEN_URL = "https://github.com/settings/personal-access-tokens/new"
 CHECK_EVERY_MS = 6 * 3600 * 1000
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 MONTHS = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."]
+KIND_LABELS = {"package": "PAKET MIT SKRIPT", "portable": "EINZELNE EXE", "msi": "MSI"}
 FILTERS = [("all", "ALLE"), ("installed", "INSTALLIERT"), ("updates", "UPDATES"), ("missing", "NICHT INSTALLIERT")]
 log = logging.getLogger("toolhub")
 
@@ -63,6 +64,7 @@ class App:
         self.settings.setdefault("view", "grid")
         self.settings.setdefault("close_to_tray", True)
         self.learned = config.load("learned.json", {})
+        self.managed = config.load("managed.json", {})  # von Tool-Hub installierte Pakete und einzelne EXEs
         self.cache = config.load("cache.json", {})
         self.no_setup = self.cache.setdefault("no_setup", {})
         self.api = github.Api(secret.load_token(), cache=self.cache.setdefault("http", {}))
@@ -267,6 +269,7 @@ class App:
         try:
             config.save("cache.json", self.cache)
             config.save("learned.json", self.learned)
+            config.save("managed.json", self.managed)
             self.settings["notified"] = sorted(self.notified)
             config.save("settings.json", self.settings)
         except OSError:
@@ -318,9 +321,7 @@ class App:
         self._render()
 
     def _attach_installed(self):
-        entries = registry.entries()
-        for tool in self.tools:
-            tool.installed, tool.extra_installs = tools.match_installed(tool, entries, self.learned.get(tool.repo))
+        tools.assign_installed(self.tools, registry.entries(), self.learned, self.managed)
 
     def _periodic(self):
         self.refresh(quiet=True)
@@ -331,12 +332,12 @@ class App:
         self.root.after(60_000, self._tick)
 
     def _notify_updates(self):
-        current = {f"{t.repo}@{t.latest}" for t in self.tools if t.update_available}
+        current = {f"{t.key}@{t.latest}" for t in self.tools if t.update_available}
         new = current - self.notified
         self.notified = current
         self._save()
         if new and self.tray and not self.root.winfo_viewable():
-            names = ", ".join(t.title for t in self.tools if f"{t.repo}@{t.latest}" in new)
+            names = ", ".join(t.title for t in self.tools if f"{t.key}@{t.latest}" in new)
             self.tray.notify(f"{len(new)} Update{'s' if len(new) > 1 else ''} verfügbar", names)
 
     # ================= Darstellung
@@ -424,13 +425,13 @@ class App:
             if self.load_error:
                 FlatButton(self.list, t, f, "ERNEUT VERSUCHEN", self.refresh).pack()
             return
-        numbers = {tool.repo: i + 1 for i, tool in enumerate(self.tools)}
+        numbers = {tool.key: i + 1 for i, tool in enumerate(self.tools)}
         if self.settings["view"] == "grid":
             self._columns = self._grid_columns(self.canvas.winfo_width() or 1000)
             for c in range(4):
                 self.list.grid_columnconfigure(c, weight=1 if c < self._columns else 0, uniform="cards" if c < self._columns else "")
             for i, tool in enumerate(visible):
-                card = self._card(tool, numbers[tool.repo])
+                card = self._card(tool, numbers[tool.key])
                 card.grid(row=i // self._columns, column=i % self._columns, sticky="nsew", padx=(0, 8), pady=(0, 8))
         else:
             self._columns = 0
@@ -445,7 +446,7 @@ class App:
         if job:
             if job.phase == "queued":
                 return "In Warteschlange", "busy"
-            return {"download": "Wird geladen …", "setup": "Wird installiert …",
+            return {"download": "Wird geladen …", "setup": "Wird installiert …", "external": "Im Setup-Fenster …",
                     "uninstall": "Wird deinstalliert …"}.get(job.phase, "Läuft …"), "busy"
         if tool.update_available:
             return "Update verfügbar", "update"
@@ -474,13 +475,16 @@ class App:
 
     def _card(self, tool, number):
         t, f = self.t, self.fonts
-        color = theme.tool_color(tool.repo)
+        color = theme.tool_color(tool.key)
         card = tk.Frame(self.list, bg=t["panel"], highlightthickness=1, highlightbackground=t["line"])
         top = tk.Frame(card, bg=t["panel"])
         top.pack(fill="x", padx=16, pady=(12, 0))
         tk.Label(top, text=f" {number:02d} ", font=f.label_bold, bg=color, fg="#ffffff").pack(side="left")
         if tool.private:
             tk.Label(top, text="  PRIVAT", font=f.label, bg=t["panel"], fg=t["faint"]).pack(side="left")
+        kind = KIND_LABELS.get(tool.kind)
+        if kind:
+            tk.Label(top, text="  " + kind, font=f.label, bg=t["panel"], fg=t["faint"]).pack(side="left")
         Link(top, t, f, "GITHUB ↗", lambda: webbrowser.open(tool.html_url)).pack(side="right")
         tk.Frame(card, bg=t["line"], height=1).pack(fill="x", pady=(10, 0))
 
@@ -521,7 +525,7 @@ class App:
             label.pack(fill="x")
             bar = Bar(line, t, width=60)
             bar.pack(fill="x", pady=(4, 0))
-            self._live[tool.repo] = (label, bar, compact)
+            self._live[tool.key] = (label, bar, compact)
             self._paint_job(job)
             return
         if job:
@@ -573,7 +577,7 @@ class App:
             tk.Frame(table, bg=t["line"], height=1).grid(row=row - 1, column=0, columnspan=6, sticky="ew")
             name = tk.Frame(table, bg=t["panel"])
             name.grid(row=row, column=0, sticky="w", padx=(16, 6), pady=10)
-            ToolIcon(name, f, tool.title, theme.tool_color(tool.repo), size=34).pack(side="left")
+            ToolIcon(name, f, tool.title, theme.tool_color(tool.key), size=34).pack(side="left")
             words = tk.Frame(name, bg=t["panel"])
             words.pack(side="left", padx=(10, 0))
             title = tool.title + ("  · privat" if tool.private else "")
@@ -600,9 +604,9 @@ class App:
     # ================= Aufträge (eins nach dem anderen)
 
     def _job_for(self, tool):
-        if self.job and self.job.tool.repo == tool.repo:
+        if self.job and self.job.tool.key == tool.key:
             return self.job
-        return next((j for j in self.jobs if j.tool.repo == tool.repo), None)
+        return next((j for j in self.jobs if j.tool.key == tool.key), None)
 
     def _enqueue(self, tool, kind):
         if self._job_for(tool):
@@ -629,9 +633,10 @@ class App:
 
         def work():
             if job.kind == "uninstall":
-                tools.uninstall(job.tool, self.learned, report)
+                tools.uninstall(job.tool, self.learned, report, managed=self.managed)
             else:
-                tools.install(self.api, job.tool, folder, silent, self.learned, report, job.cancel.is_set)
+                tools.install(self.api, job.tool, folder, silent, self.learned, report, job.cancel.is_set,
+                              managed=self.managed)
             return job
 
         self._thread(work, self._job_done, lambda exc: self._job_failed((job, exc)))
@@ -648,7 +653,7 @@ class App:
             self._paint_job(job)
 
     def _paint_job(self, job):
-        live = self._live.get(job.tool.repo)
+        live = self._live.get(job.tool.key)
         if not live or not live[0].winfo_exists():
             return
         label, bar, compact = live
@@ -662,6 +667,8 @@ class App:
             bar.set(None)
         else:
             label.configure(text={"setup": "Setup läuft …" if compact else "Setup läuft – ggf. Windows-Rückfrage bestätigen",
+                                  "external": "Im eigenen Fenster fertigstellen" if compact else
+                                  "Installation läuft im eigenen Fenster – dort fertigstellen",
                                   "uninstall": "Wird entfernt …"}.get(job.phase, "Bitte warten …"))
             bar.set(None)
 
@@ -695,8 +702,14 @@ class App:
     def uninstall(self, tool):
         if not tool.installed or self._job_for(tool):
             return
-        if messagebox.askyesno(APP_NAME, f"{tool.installed.name} deinstallieren?\n\nOrdner: {tool.installed.location}"
-                                         "\n\nEigene Daten und Einstellungen des Tools bleiben erhalten.",
+        entry = tool.installed
+        silent = (entry.quiet_uninstall or entry.key.lower().endswith("_is1") or entry.msi
+                  or tool.kind == "portable") and not entry.key.startswith("toolhub:")
+        hint = ("Eigene Daten und Einstellungen des Tools bleiben erhalten." if silent else
+                "Die Deinstallation läuft im Fenster des Tools und fragt dort eventuell selbst nach.")
+        if tool.kind == "portable":
+            hint = "Der Programmordner wird entfernt."
+        if messagebox.askyesno(APP_NAME, f"{entry.name} deinstallieren?\n\nOrdner: {entry.location or '—'}\n\n{hint}",
                                parent=self.root):
             self._enqueue(tool, "uninstall")
 

@@ -1,4 +1,4 @@
-"""Liest die von Inno Setup angelegten Einträge unter „Apps & Features“."""
+"""Liest die Einträge unter „Apps & Features“ (Inno Setup, NSIS, MSI, eigene Skripte …)."""
 from dataclasses import dataclass
 
 try:
@@ -18,6 +18,9 @@ class Installed:
     icon: str
     uninstall: str
     machine_wide: bool = False
+    quiet_uninstall: str = ""
+    msi: bool = False
+    managed: bool = False  # von Tool-Hub selbst verwaltet (Paket oder einzelne EXE)
 
 
 def _value(key, name):
@@ -49,16 +52,19 @@ def entries():
                 except OSError:
                     break
                 index += 1
-                if not sub.lower().endswith("_is1") or (machine, sub) in seen:
+                if (machine, sub) in seen:
                     continue
                 try:
                     with winreg.OpenKey(root, sub) as key:
+                        if _value(key, "SystemComponent") == "1" or _value(key, "ParentKeyName"):
+                            continue  # Bestandteile und Updates anderer Programme
                         entry = Installed(sub, _value(key, "DisplayName"), _value(key, "DisplayVersion"),
                                           _value(key, "InstallLocation"), _value(key, "DisplayIcon"),
-                                          _value(key, "UninstallString"), machine)
+                                          _value(key, "UninstallString"), machine,
+                                          _value(key, "QuietUninstallString"), _value(key, "WindowsInstaller") == "1")
                 except OSError:
                     continue
-                if entry.name:
+                if entry.name and (entry.uninstall or entry.quiet_uninstall):
                     seen.add((machine, sub))
                     found.append(entry)
     return found

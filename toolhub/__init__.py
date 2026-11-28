@@ -1,6 +1,6 @@
 """Tool-Hub: installiert, startet, aktualisiert und entfernt die Tools von github.com/phillhf."""
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 OWNER = "phillhf"
 SELF_REPO = "tool-hub"

@@ -34,8 +34,11 @@ class SHELLEXECUTEINFOW(ctypes.Structure):
     ]
 
 
-def run_and_wait(path, args=()):
-    """Führt path aus (UAC-Abfrage, falls das Programm Adminrechte verlangt) und liefert den Exit-Code."""
+def run_and_wait(path, args=(), params=None, admin=False):
+    """Führt path aus und liefert den Exit-Code.
+
+    Windows fragt nach Administratorrechten, wenn das Programm sie verlangt oder admin=True ist.
+    params ist eine fertige Befehlszeile und ersetzt args."""
     shell32 = ctypes.WinDLL("shell32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
@@ -46,9 +49,9 @@ def run_and_wait(path, args=()):
     info = SHELLEXECUTEINFOW()
     info.cbSize = ctypes.sizeof(info)
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC
-    info.lpVerb = "open"
+    info.lpVerb = "runas" if admin else "open"
     info.lpFile = path
-    info.lpParameters = subprocess.list2cmdline(list(args))
+    info.lpParameters = params if params is not None else subprocess.list2cmdline(list(args))
     info.lpDirectory = os.path.dirname(path) or None
     info.nShow = 1
     if not shell32.ShellExecuteExW(ctypes.byref(info)):

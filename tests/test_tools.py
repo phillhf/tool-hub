@@ -37,6 +37,7 @@ class PickSetup(unittest.TestCase):
         self.assertEqual(prefix, "LogistikMap")
 
     def test_without_setup(self):
+        # Ein ZIP ist kein Setup für die eigene Aktualisierung
         self.assertEqual(tools.pick_setup("gesetzesbot", [{"name": "GesetzesBot-Setup-1.8.0.zip"}]), (None, None))
         self.assertEqual(tools.pick_setup("x", None), (None, None))
 

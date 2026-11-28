@@ -24,15 +24,29 @@ und ausführen. Es braucht keine Administratorrechte. Tool-Hub aktualisiert sich
 
 ## So funktioniert es
 
-- **Welche Tools?** Tool-Hub fragt GitHub nach allen Repos von `phillhf`. Jedes Repo, dessen neuestes Release ein
-  `Name-Setup-x.y.z.exe` enthält, erscheint als Kachel. Neue Tools tauchen also automatisch auf.
-- **Installieren / Aktualisieren:** Das Setup wird geladen, die SHA-256-Prüfsumme geprüft und das Setup gestartet.
-  Updates laufen still im Hintergrund, Neuinstallationen zeigen den Assistenten (abschaltbar).
+- **Welche Tools?** Tool-Hub fragt GitHub nach allen Repos von `phillhf` und nimmt aus jedem neuesten Release, was
+  sich unter Windows installieren lässt. Neue Tools tauchen also automatisch auf. Erkannt werden:
+
+  | Release-Datei | Beispiel | Installation |
+  |---|---|---|
+  | Setup-EXE (Name enthält „Setup“ oder „Install“) | `Canio-Setup-2.76.0.exe`, `KlarTV-0.9.0-Windows-Setup.exe` | Inno Setup und NSIS werden erkannt und bei Updates still bedient, andere laufen mit Assistent |
+  | MSI | `Tool-1.2.0-x64.msi` | Windows Installer |
+  | ZIP mit Installationsskript | `RetroGarage-2026.11.18.1.zip` | `install.ps1`/`installer.ps1` … läuft in einem eigenen Fenster mit Administratorrechten und fragt dort selbst nach |
+  | einzelne EXE ohne Setup | `Tool-1.2.0.exe` | wird nach `%LOCALAPPDATA%\Programs\Tool-Hub\<Name>` kopiert |
+
+  Liegen mehrere Arten für dasselbe Tool im Release, gewinnt die erste Zeile der Tabelle. Mehrere Varianten
+  (z. B. `…-Windows-Setup.exe` und `…-Windows-Server-Setup.exe`) erscheinen als eigene Kacheln.
+  Nicht angezeigt werden Dateien nur für Android, Linux, macOS oder ARM (APK, AAB, DEB, AppImage, DMG, Images)
+  und Beiwerk wie `…-update-….zip`, Prüfsummen und Signaturen.
+- **Installieren / Aktualisieren:** Die Datei wird geladen und ihre SHA-256-Prüfsumme geprüft.
   Tools, die Administratorrechte brauchen, lösen die übliche Windows-Rückfrage aus.
 - **Erkennen:** Installierte Tools findet Tool-Hub über ihre Einträge unter „Apps & Features“ – auch solche,
-  die vor Tool-Hub installiert wurden.
-- **Starten:** Tool-Hub öffnet den Weblink, die Startverknüpfung oder das Programm des Tools.
-- **Deinstallieren:** ruft das Deinstallationsprogramm des Tools still auf. Eigene Daten der Tools bleiben erhalten.
+  die vor Tool-Hub installiert wurden. Pakete und einzelne EXEs, die Tool-Hub selbst installiert hat, merkt es sich
+  mit Version.
+- **Starten:** Tool-Hub öffnet den Weblink, die Startverknüpfung (Installationsordner, Startmenü, Desktop) oder das
+  Programm des Tools.
+- **Deinstallieren:** still, wenn das Tool das anbietet (Inno, NSIS, MSI); sonst läuft das Deinstallationsprogramm
+  bzw. das Skript mit `-Uninstall` mit eigenen Rückfragen.
 
 ## Private Tools
 
@@ -63,6 +77,7 @@ Ein Release entsteht über GitHub Actions, sobald ein Tag `vX.Y.Z` gepusht wird,
 
 Damit ein Tool in Tool-Hub erscheint und sich steuern lässt:
 
-- Release-Asset `Name-Setup-x.y.z.exe`, gebaut mit **Inno Setup**, das `/VERYSILENT` beherrscht.
+- Eine der oben genannten Release-Dateien, am besten ein Setup mit **Inno Setup** (`/VERYSILENT`) oder NSIS (`/S`).
 - Der Name unter „Apps & Features“ beginnt mit dem Repo- oder Setup-Namen (z. B. `Music Renamer`, `Canio (Server)`).
+  Bei ZIP-Paketen ohne solchen Eintrag kennt Tool-Hub die Version nur, wenn es selbst installiert hat.
 - Zum Starten: ein `.url`/`.lnk` im Installationsordner, ein Startmenü-Eintrag oder ein `DisplayIcon`, das auf die EXE zeigt.
